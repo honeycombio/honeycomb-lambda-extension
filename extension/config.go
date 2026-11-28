@@ -55,6 +55,10 @@ type Config struct {
 	// is critical to help reduce impact caused by connectivity issues as it allows us to
 	// fail fast and not have to wait for the much longer HTTP client timeout to occur.
 	ConnectTimeout time.Duration
+
+	// SampleRate keeps one event in every SampleRate that arrive from the Telemetry
+	// API. A value of 1 sends every event.
+	SampleRate int
 }
 
 // Returns a new Honeycomb extension config with values populated
@@ -74,6 +78,7 @@ func NewConfigFromEnvironment() Config {
 		LogsAPIDisablePlatformMessages: envOrElseBool("LOGS_API_DISABLE_PLATFORM_MSGS", false),
 		BatchSendTimeout:               envOrElseDuration("HONEYCOMB_BATCH_SEND_TIMEOUT", defaultBatchSendTimeout),
 		ConnectTimeout:                 envOrElseDuration("HONEYCOMB_CONNECT_TIMEOUT", defaultConnectTimeout),
+		SampleRate:                     envOrElseSampleRate("HONEYCOMB_SAMPLE_RATE"),
 	}
 }
 
@@ -109,6 +114,20 @@ func envOrElseBool(key string, fallback bool) bool {
 		return v
 	}
 	return fallback
+}
+
+// envOrElseSampleRate retrieves a sample rate from the environment variable
+// with the given key. Unset means 1, which sends every event.
+//
+// A value that is not a whole number, or is below 1, also falls back to 1: it is
+// safer to send too much than to silently drop events on a typo.
+func envOrElseSampleRate(key string) int {
+	rate := envOrElseInt(key, 1)
+	if rate < 1 {
+		log.Warnf("%s was set to %d, but a sample rate must be 1 or more. Falling back to 1 (send every event).", key, rate)
+		return 1
+	}
+	return rate
 }
 
 // envOrElseDuration retrieves an environment variable value by the given key,

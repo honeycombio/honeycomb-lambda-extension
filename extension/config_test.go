@@ -268,3 +268,28 @@ func Test_GetApiKey(t *testing.T) {
 		})
 	}
 }
+
+func Test_EnvOrElseSampleRate(t *testing.T) {
+	testCases := []struct {
+		desc     string
+		envValue string
+		want     int
+	}{
+		{desc: "unset", envValue: "not-set", want: 1},
+		{desc: "a whole number", envValue: "20", want: 20},
+		{desc: "one sends everything", envValue: "1", want: 1},
+		{desc: "zero", envValue: "0", want: 1},
+		{desc: "negative", envValue: "-4", want: 1},
+		{desc: "words", envValue: "often", want: 1},
+		{desc: "a fraction", envValue: "2.5", want: 1},
+	}
+	for _, tC := range testCases {
+		t.Run(tC.desc, func(t *testing.T) {
+			if tC.envValue != "not-set" {
+				t.Setenv("HONEYCOMB_SAMPLE_RATE", tC.envValue)
+			}
+			assert.Equal(t, tC.want, envOrElseSampleRate("HONEYCOMB_SAMPLE_RATE"))
+			assert.Equal(t, tC.want, NewConfigFromEnvironment().SampleRate)
+		})
+	}
+}
