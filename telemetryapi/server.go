@@ -42,6 +42,7 @@ var (
 // LogMessage is sent to Honeycomb as a separate event, except for records
 // holding OTLP/JSON, which expand into one event per span or log record.
 func handler(client eventCreator, config extension.Config) http.HandlerFunc {
+	sampler := newSampler(config.SampleRate)
 	return func(w http.ResponseWriter, r *http.Request) {
 		log.Debug("handler - log batch received")
 		body, err := io.ReadAll(r.Body)
@@ -88,7 +89,7 @@ func handler(client eventCreator, config extension.Config) http.HandlerFunc {
 					event := newEvent(client, msg)
 					event.Timestamp = parseMessageTimestamp(event, msg)
 					event.AddField("record", string(msg.Record))
-					sendEvent(event)
+					sendEvent(event, sampler)
 					continue
 				}
 			}
@@ -98,7 +99,7 @@ func handler(client eventCreator, config extension.Config) http.HandlerFunc {
 			if isLine {
 				payload = []byte(line)
 			}
-			if sendOTLP(client, config, msg, payload) {
+			if sendOTLP(client, config, sampler, msg, payload) {
 				continue
 			}
 
@@ -113,7 +114,7 @@ func handler(client eventCreator, config extension.Config) http.HandlerFunc {
 					event.Add(record)
 				}
 			}
-			sendEvent(event)
+			sendEvent(event, sampler)
 		}
 	}
 }
@@ -161,7 +162,13 @@ func newEvent(client eventCreator, msg LogMessage) *libhoney.Event {
 	return event
 }
 
-func sendEvent(event *libhoney.Event) {
+// sendEvent hands event to libhoney unless the sampler drops it. The sample
+// rate is already final by then, so the send must not sample a second time.
+func sendEvent(event *libhoney.Event, sampler *sampler) {
+	if !sampler.keep(event) {
+		log.Debug("handler - event dropped by sampling")
+		return
+	}
 	event.Metadata, _ = event.Fields()["name"]
 	event.SendPresampled()
 	log.Debug("handler - event enqueued")
@@ -175,7 +182,7 @@ func sendEvent(event *libhoney.Event) {
 // handled here: falling through to the ordinary log handling puts the offending
 // payload in front of the user, which is what someone debugging their exporter
 // configuration needs to see.
-func sendOTLP(client eventCreator, config extension.Config, msg LogMessage, record []byte) bool {
+func sendOTLP(client eventCreator, config extension.Config, sampler *sampler, msg LogMessage, record []byte) bool {
 	if msg.Type != string(FunctionLog) {
 		return false
 	}
@@ -202,7 +209,7 @@ func sendOTLP(client eventCreator, config extension.Config, msg LogMessage, reco
 			event.Timestamp = translated.Timestamp
 			event.SampleRate = sampleRate(translated.SampleRate)
 			event.Add(translated.Attributes)
-			sendEvent(event)
+			sendEvent(event, sampler)
 			sent++
 		}
 	}

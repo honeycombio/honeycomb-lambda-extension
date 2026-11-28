@@ -66,6 +66,13 @@ The extension is configurable via environment variables set for your lambda func
   Default: 3s (3 seconds).
   Value should be given in a format parseable as a duration, such as "1m", "15s", or "750ms".
   There are other valid time units ("ns", "us"/"µs", "h"), but their use does not fit a timeout for HTTP connections made in the AWS Lambda compute environment.
+- `HONEYCOMB_SAMPLE_RATE` - Optional.
+  Send one event in every N that the extension receives, to cut event volume without running a collector or Refinery.
+  Default: 1 (send every event).
+  Kept events carry a sample rate multiplied by N, on top of any rate your function already set, so Honeycomb still counts the events that were dropped.
+  Spans and log records that carry a `trace.trace_id` are kept or dropped by that ID, so a trace is either sent whole or not at all.
+  Everything else, such as platform messages and plain log lines, is chosen at random.
+  A value that is not a whole number of 1 or more is ignored and every event is sent.
 
 ### Sending OpenTelemetry
 
